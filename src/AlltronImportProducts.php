@@ -75,9 +75,7 @@ class AlltronImportProducts extends AlltronImport
 			return $this;
 		}
 
-		$filePath = Storage::path($this->sourceFolder.'/'.$this->sourceFile);
-		$data = file_get_contents($filePath);
-		file_put_contents($filePath, str_replace('<?xml version="1.1" encoding="UTF-8" standalone="no"?>', '<?xml version="1.0" encoding="UTF-8" standalone="no"?>', $data));
+		$this->declareXmlVersion10(Storage::path($this->sourceFolder.'/'.$this->sourceFile));
 
 		try {
 			$this
@@ -89,6 +87,18 @@ class AlltronImportProducts extends AlltronImport
 		}
 
 		return $this;
+	}
+
+	/**
+	 * Alltron declares XML 1.1, libxml only reads 1.0. Same length, so only the start of the file is overwritten.
+	 */
+	protected function declareXmlVersion10(string $filePath): void
+	{
+		$file = fopen($filePath, 'r+');
+		$start = fread($file, 100);
+		rewind($file);
+		fwrite($file, preg_replace('/^(<\?xml version=["\'])1\.1/', '${1}1.0', $start));
+		fclose($file);
 	}
 
 	public function importSuppliers()
@@ -112,10 +122,9 @@ class AlltronImportProducts extends AlltronImport
 		foreach ($data AS $this->productData) {
 			try {
 				$ignore = false;
+				$categoryId = null;
 
 				if (isset($this->productData->Categories)) {
-					$categoryId = null;
-
 					foreach ($this->productData->Categories->Category AS $category) {
 						$categoryData = ['name' => $category];
 
@@ -144,6 +153,11 @@ class AlltronImportProducts extends AlltronImport
 					'supplier_product_id' => $this->getProductDataValue('ProductId'), 
 					'supplier_id' => 1
 				]);
+
+				// Alltron merges brands we ignore into general categories. They stay ignored unless they are in the ERP already.
+				if ($productSupplier->product && !$productSupplier->product->mf_product_id && $productSupplier->product->category?->ignore) {
+					continue;
+				}
 
 				if (!$productSupplier->id)
 					$productSupplier->main_supplier = 1;
@@ -192,10 +206,16 @@ class AlltronImportProducts extends AlltronImport
 				);
 
 				if (isset($categoryId)) {
-					CategoryProduct::firstOrCreate([
+					$removed = CategoryProduct::where('product_id', $product->id)->where('category_id', '!=', $categoryId)->delete();
+					$categoryProduct = CategoryProduct::firstOrCreate([
 						'product_id' => $product->id,
 						'category_id' => $categoryId
 					]);
+
+					// A new category alone has to reach the ERP as well, the export only picks up touched products.
+					if ($removed OR $categoryProduct->wasRecentlyCreated) {
+						$product->touch();
+					}
 				}
 			} catch (Exception $e) {
 				$this->writeLog('Caught exception: '.$e->getMessage());
