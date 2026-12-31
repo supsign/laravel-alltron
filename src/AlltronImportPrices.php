@@ -45,7 +45,10 @@ class AlltronImportPrices extends AlltronImport
 					'supplier_id' => 1
 				])->first();
 
-				if (!$productSupplier OR !$productSupplier->product->mf_product_id) {
+				$product = $productSupplier?->product;
+
+				// Der Export legt neue Artikel erst mit Einkaufspreis an, sie brauchen ihn deshalb schon vor der myfactory-ID.
+				if (!$product OR (!$product->mf_product_id AND ($product->category?->ignore ?? true))) {
 					continue;
 				}
 
