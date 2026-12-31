@@ -192,7 +192,7 @@ class AlltronImportProducts extends AlltronImport
 				$productSupplier->save();
 				$productSupplier->setLastSeen();
 
-				$subtitle = substr($this->getProductDataValue('Productsubtitle'), 0, 100);
+				$subtitle = mb_strcut($this->getProductDataValue('Productsubtitle'), 0, 100);
 				$search = ['–'];
 				$repalce = ['-'];
 
